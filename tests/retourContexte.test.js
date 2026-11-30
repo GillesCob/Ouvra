@@ -123,7 +123,7 @@ test("css : meme placement, hauteur, z-index et decalage de barre d'outils que l
 
 test("coexistence avec « Est-ce bien votre demande ? » du Viewer : z-index 56 > 55, barre d'outils decalee par la regle plus specifique", () => {
   const cmd = lire("src/commandesIA.css");
-  assert.match(cmd, /#commandesBandeau \{\s*position: absolute; top: 0; left: 0; right: 0; z-index: 56;/);
+  assert.match(cmd, /#commandesBandeau(, #visiteBandeau)? \{\s*position: absolute; top: 0; left: 0; right: 0; z-index: 56;/); // style repris par la visite virtuelle (30/11)
   assert.match(cmd, /body\.commandes-confirm-actif #view-viewer #viewerToolbar \{ top: calc\(var\(--commandes-bandeau-h, 44px\) \+ 12px\); \}/);
 });
 

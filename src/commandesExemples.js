@@ -6,7 +6,7 @@
 // « Level 2 »), maquette « Mechanical (CVC) » (libelle de la maquette, src/main.js).
 // Quand l'utilisateur envoie EXACTEMENT une de ces phrases (a la casse, aux accents et a la ponctuation pres), la commande est reconnue ici, sans
 // appel a l'IA : le Viewer reste utilisable sans reseau ni budget, et chaque appel evite est gratuit.
-// Les phrases couvrent chaque famille de presentation (niveau_repere, isoler, focus, transparence, masquer) ; « zone » n'y figure pas car une zone
+// Les phrases couvrent chaque famille de presentation (niveau_repere, isoler, focus, transparence, masquer, visite) ; « zone » n'y figure pas car une zone
 // n'existe que si l'utilisateur l'a definie. Pour changer un exemple, il suffit d'editer ce fichier.
 
 import { normaliser } from "./reglesCollision.js";
@@ -85,6 +85,12 @@ export const EXEMPLES_COMMANDES = [
     demande: "Affiche les gaines du niveau 2 avec la structure en contexte",
     relecture: "Afficher les gaines et raccords de gaine du niveau 2 avec la maquette Structure en contexte",
     commande: { action: "afficher", parametres: { typesIfc: ["IfcDuctSegment", "IfcDuctFitting"], niveaux: ["Level 2"], presentation: "niveau_repere", contexteMaquettes: ["Structure"] } }
+  },
+  {
+    // Visite virtuelle (30/11) : mode a part du Viewer (src/visite/visite.js), lance sans IA ni reseau par cette phrase.
+    demande: "Crée-moi une visite virtuelle au niveau 2 avec Structure et Architecture en 30 secondes",
+    relecture: "Créer une visite virtuelle du niveau 2 avec les maquettes Structure et Architecture, en 30 secondes",
+    commande: { action: "afficher", parametres: { niveaux: ["Level 2"], maquettes: ["Structure", "Architecture"], presentation: "visite", dureeSecondes: 30, cadrer: false } }
   },
   {
     demande: "Réaffiche tout",

@@ -87,7 +87,7 @@ test("validerCommande : nominal, isoler et cadrer vrais par defaut, surbrillance
     typesIfc: ["IfcDuctSegment", "IfcDuctFitting"], niveaux: ["Level 2"], maquettes: [], noms: [], elements: [], zones: [], contexteMaquettes: [], contexteTypesIfc: [], sansContexte: false, repartir: false,
     modeTypesIfc: "remplacer", modeNiveaux: "remplacer", modeMaquettes: "remplacer", modeNoms: "remplacer", modeElements: "remplacer", modeZones: "remplacer",
     modeContexteMaquettes: "remplacer", modeContexteTypesIfc: "remplacer",
-    presentation: "isoler", rayonMetres: 0, isoler: true, surbrillance: false, cadrer: true
+    presentation: "isoler", rayonMetres: 0, dureeSecondes: 0, isoler: true, surbrillance: false, cadrer: true
   });
 });
 

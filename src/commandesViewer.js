@@ -4,7 +4,7 @@
 // Deux couches, chacune avec son registre extensible :
 //   - SELECTEURS (src/commandesSelecteurs.js, « quoi ») : types IFC, niveaux, maquettes, noms, element precis, zone nommee. Ils se combinent en ET ; plusieurs
 //     valeurs d'un meme critere se cumulent (OU) ; un critere vide ne filtre pas.
-//   - PRESENTATIONS (src/commandesPresentations.js, « comment ») : isoler, niveau_repere, focus, transparence, masquer, zone. Choisie par l'IA dans une
+//   - PRESENTATIONS (src/commandesPresentations.js, « comment ») : isoler, niveau_repere, focus, transparence, masquer, zone, visite. Choisie par l'IA dans une
 //     enumeration fermee (parametre « presentation », « isoler » par defaut). Chacune rend son annulation exacte.
 // Effets facultatifs : isoler (masquer le reste, vrai par defaut, propre a la presentation « isoler »), surbrillance (faux par defaut, trop appuyee,
 // demandee seulement par « mets en evidence »), cadrer (camera, vrai par defaut).
@@ -27,6 +27,7 @@ import { canoniqueNiveau, libelleTypeIfc, pluriel } from "./commandesLibelles.js
 import { SELECTEURS, FILTRES_CONTEXTE, trouverElements, decrireSelection, phraseSelection } from "./commandesSelecteurs.js";
 import { PRESENTATIONS, presentationEffective, relireRestreint, volerVers } from "./commandesPresentations.js";
 import { creerJournal } from "./commandesEtats.js";
+import { DUREE_MAX_S } from "./visite/visiteDonnees.js";
 
 export { canoniqueNiveau, libelleTypeIfc };
 
@@ -132,6 +133,7 @@ const ACTION_AFFICHER = {
       { nom: "sansContexte", genre: "booleen", defaut: false, description: "vrai : plus aucun contexte autour de la sélection (« sans contexte »), seule la sélection reste visible" },
       { nom: "presentation", genre: "enum", options: () => PRESENTATIONS.noms(), defaut: "isoler", description: "comment montrer la sélection : " + PRESENTATIONS.noms().join(", ") },
       { nom: "rayonMetres", genre: "nombre", defaut: 0, max: 500, description: "rayon en mètres autour de l'élément précis (présentation focus) ; 0 si la phrase n'en donne pas" },
+      { nom: "dureeSecondes", genre: "nombre", defaut: 0, max: DUREE_MAX_S, description: "durée de la visite virtuelle en secondes (présentation visite) ; 0 si la phrase n'en donne pas ou pour toute autre présentation" },
       { nom: "isoler", genre: "booleen", defaut: true, description: "vrai : masquer tout ce qui n'est pas trouvé, présentation isoler seulement (par défaut vrai pour « affiche », faux pour « mets en évidence »)" },
       { nom: "surbrillance", genre: "booleen", defaut: false, description: "vrai : mettre en surbrillance les éléments trouvés (par défaut faux : les présentations gardent déjà le contraste, vrai seulement pour « mets en évidence »)" },
       { nom: "cadrer", genre: "booleen", defaut: true, description: "vrai : cadrer la caméra sur les éléments trouvés" },

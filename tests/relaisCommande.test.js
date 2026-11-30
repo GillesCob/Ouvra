@@ -325,3 +325,11 @@ test("traduire : la vue actuelle part au modele dans le message utilisateur", as
   await traduireCommande({ phrase, valeurs, etat: { etapes: 1, facettes: { niveaux: ["Level 2"] }, exclues: {}, sansContexte: false, couches: [], focus: "" } }, { client });
   assert.match(clientQui.dernier.params.messages[0].content, /critères actifs : niveaux = Level 2/);
 });
+
+test("visite virtuelle (30/11) : presentation et duree dans le schema, regle de choix dans la consigne", () => {
+  const variante = JSON.stringify(construireSchemaCommandeJson(valeurs));
+  assert.ok(variante.includes('"visite"'));
+  assert.ok(variante.includes('"dureeSecondes"'));
+  assert.ok(CONSIGNE_COMMANDE.includes("visite"));
+  assert.ok(CONSIGNE_COMMANDE.includes("dureeSecondes"));
+});

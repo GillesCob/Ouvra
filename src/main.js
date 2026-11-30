@@ -11,9 +11,10 @@ import { creerReglesIA } from "./reglesIA.js";
 import { valeursPourIA } from "./reglesValeurs.js";
 import { demanderRegle } from "./reglesIAClient.js";
 import { EXEMPLES_REGLES } from "./reglesExemples.js";
-import { creerControleur, REGISTRE } from "./commandesViewer.js";
+import { creerControleur, REGISTRE, validerCommande } from "./commandesViewer.js";
 import { creerCommandesIA } from "./commandesIA.js";
 import { creerFlux } from "./commandesFlux.js";
+import { creerVisite } from "./visite/visite.js";
 import { etatDrawerDepuisVisibles, capturerEtatDrawer, boiteDesVisibles, boiteARecentrer } from "./commandesDrawer.js";
 import { creerCommandesBandeau } from "./commandesBandeau.js";
 import { creerZones } from "./commandesZones.js";
@@ -1156,6 +1157,7 @@ const DUREE_RETOUR_CAMERA_S = 0.6; // vol de retour de la camera apres « Non »
 let commandesViewer = null; // moteur des commandes du Viewer (cree a la premiere commande) ; relu par activateView avant sa definition
 let commandesFlux = null; // flux « appliquer puis confirmer » des commandes (cree a la premiere commande), idem
 let commandesBandeau = null; // bandeau « Est-ce bien votre demande ? » (cree plus bas), idem
+let visiteViewer = null; // mode « visite virtuelle » du Viewer (30/11, src/visite/visite.js, cree plus bas), idem
 let commandesIA = null; // saisie « IA » du Viewer (creee plus bas) ; fermee par activateView a la sortie du Viewer
 let origineDrawer = null; // cases du drawer avant la premiere commande en cours (photo de capturerEtatDrawer), rendue au « Non » et a la sortie du Viewer
 if (messagerie) {
@@ -1205,6 +1207,7 @@ function activateView(viewName, options = {}) {
   if (viewName !== "viewer") {
     // Saisie ouverte, dictee en cours ou reponse IA en route : tout est coupe, sinon une reponse tardive s'appliquerait dans un Viewer masque.
     if (commandesIA) commandesIA.fermer();
+    if (visiteViewer) visiteViewer.quitter(); // la visite rend d'abord la scene et la pile de commandes d'avant, puis la commande est annulee comme d'habitude
     reinitialiserCommandesViewer();
   }
   if (import.meta.env.DEV) {
@@ -6795,7 +6798,7 @@ commandesBandeau = creerCommandesBandeau({
 // Saisie « IA » : la camera se recadre comme un clic sur « Recentrer » (les cases du drawer sont deja synchronisees par la commande), sauf pour un focus
 // (cadrage propre sur l'element) ou une commande qui ne cadre pas (resultat.recentrer faux) ; en vue a plat rien ne change. Un seul vol : il remplace celui du moteur.
 function recentrerApresCommande(resultat, cameraAvant, enAttente) {
-  if (vueAvantDessus) return;
+  if (vueAvantDessus || (visiteViewer && visiteViewer.active())) return; // pendant une visite virtuelle, la camera suit le trajet
   if (resultat.confirmation) { if (!enAttente) cameraAvantCommande = cameraAvant; } else cameraAvantCommande = null;
   if (!resultat.recentrer) return;
   viewer.cameraFlight.cancel();
@@ -6833,6 +6836,9 @@ function restaurerCameraAvantCommande() {
 // Applique la commande tout de suite puis pose la question. Rend { ok: true } ou { ok: false, message } (rien n'est applique, pas de bandeau).
 // deLaSaisieIA : la commande vient de la saisie « IA » du Viewer (recadrage de la camera, retour au « Non »).
 function proposerCommandeViewer(commande, deLaSaisieIA = false) {
+  if (commande && commande.parametres && commande.parametres.presentation === "visite") return lancerVisiteViewer(commande);
+  // Pendant une visite virtuelle, aucune autre commande : elle changerait les niveaux verrouilles et se battrait avec le trajet.
+  if (visiteViewer && visiteViewer.active()) return { ok: false, message: "Quitter la visite virtuelle avant de donner une autre commande." };
   retirerCouleurQuantitatif();
   const photo = moteurCommandesViewer().active() ? null : capturerEtatDrawer({ maquettes: MAQUETTES, niveaux: niveauxState });
   const enAttente = fluxCommandes().enAttente();
@@ -6842,10 +6848,89 @@ function proposerCommandeViewer(commande, deLaSaisieIA = false) {
   if (photo && resultat.confirmation) origineDrawer = photo;
   if (deLaSaisieIA) recentrerApresCommande(resultat, cameraAvant, enAttente);
   majBoutonToutReafficher();
-  if (resultat.confirmation) commandesBandeau.montrer(resultat);
+  if (resultat.confirmation) commandesBandeau.montrer({ relecture: resultat.relecture });
   else commandesBandeau.masquer(false);
   return { ok: true };
 }
+
+// ---------- Visite virtuelle (30/11, src/visite/visite.js) ----------
+// Lancee par une phrase (presentation « visite »), sans question « Est-ce bien votre demande ? » : « Quitter » rend tout. A l'entree, la pile des commandes du Viewer est
+// photographiee puis defaite (la visite part d'une scene propre) ; a la sortie, le drawer et la coupe d'avant sont rendus, puis la pile est rejouee.
+let photoAvantVisite = null; // { etat (captureViewerState sans les entites), pile (src/commandesFlux.js), origine (origineDrawer) }
+
+function lancerVisiteViewer(brute) {
+  const verdict = validerCommande(brute, null);
+  if (!verdict.ok) return { ok: false, message: verdict.erreur };
+  // La vue a plat (plan 2D vers 3D) recadre la camera a chaque changement de maquette : elle se quitte d'abord.
+  if (vueAvantDessus) return { ok: false, message: "Quitter la vue à plat avant de lancer une visite virtuelle." };
+  return visiteViewer.lancer(verdict.commande);
+}
+
+function verrouillerNiveauxVisite(verrou) {
+  niveauxState.forEach((n) => { if (n.checkboxEl) n.checkboxEl.disabled = verrou; });
+  niveauxList.querySelectorAll(".niveau-name").forEach((b) => { b.disabled = verrou; });
+  niveauxResetBtn.disabled = verrou;
+}
+
+visiteViewer = creerVisite({
+  viewer,
+  conteneur: viewerWrap,
+  sectionPlanes,
+  adaptateur: {
+    niveaux: () => niveauxState,
+    maquettes: () => MAQUETTES,
+    idsDeMaquette(id) {
+      const maquette = MAQUETTES.find((m) => m.id === id);
+      return maquette && viewer.metaScene.metaModels[id] ? idsDeMaquette(maquette) : [];
+    },
+    get exclus() { return new Set(HOSPITAL_MISPLACED_RAILING_IDS); },
+    afficher({ maquettes, niveaux }) {
+      MAQUETTES.forEach((m) => { m.shown = maquettes.has(m.id); });
+      niveauxState.forEach((n) => {
+        n.checked = niveaux.has(n.name);
+        if (n.checkboxEl) n.checkboxEl.checked = n.checked;
+      });
+      applyVisibility();
+      renderMaquetteRows(maquettesList, MAQUETTES);
+    },
+    verrouillerNiveaux: verrouillerNiveauxVisite,
+    entrer() {
+      retirerCouleurQuantitatif();
+      if (commandesBandeau) commandesBandeau.masquer(false);
+      const flux = fluxCommandes();
+      // Une commande en attente de « Oui » tombe comme sur « Non » (la visite la remplace), cases du drawer comprises.
+      if (flux.enAttente()) {
+        flux.refuser();
+        if (!moteurCommandesViewer().active()) restaurerDrawerOrigine();
+      }
+      cameraAvantCommande = null; // un « Non » ulterieur ne doit jamais ramener la camera d'avant la visite
+      if (selectedEntity) deselectEntity();
+      closeFicheCard();
+      closeFicheSheet();
+      const etat = captureViewerState();
+      delete etat.entites;
+      photoAvantVisite = { etat, pile: flux.photographier(), origine: origineDrawer };
+      flux.abandonner();
+      majBoutonToutReafficher();
+      // La coupe de l'utilisateur est suspendue (rendue a la sortie par restoreViewerState).
+      if (activeCoupeId && viewer.scene.sectionPlanes[activeCoupeId]) {
+        viewer.scene.sectionPlanes[activeCoupeId].active = false;
+        sectionPlanes.hideControl();
+      }
+    },
+    sortir() {
+      const photo = photoAvantVisite;
+      photoAvantVisite = null;
+      if (!photo) return;
+      const flux = fluxCommandes();
+      if (commandesBandeau) commandesBandeau.masquer(false);
+      restoreViewerState(photo.etat);
+      flux.retablir(photo.pile);
+      origineDrawer = photo.origine;
+      majBoutonToutReafficher();
+    }
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Page Quantitatif (24/10, src/quantitatifPage.js) : une demande en francais, un tableau de quantites calcule en local (src/quantitatif.js).
@@ -9078,6 +9163,7 @@ function renderNiveaux() {
   });
 
   applyVisibility();
+  if (visiteViewer && visiteViewer.active()) verrouillerNiveauxVisite(true); // drawer reconstruit pendant une visite : les niveaux restent verrouilles
   // La coupe de la page Discussions montre les niveaux du bâtiment : on la redessine dès qu'ils sont connus.
   renderDiscussionsPage();
 }
@@ -9550,6 +9636,8 @@ function createCoupeFromHit(hit) {
 }
 
 function handleViewerPick(canvasCoords) {
+  // Visite virtuelle : les clics posent le depart et l'arrivee, jamais une selection d'element.
+  if (visiteViewer && visiteViewer.surClic(canvasCoords)) return;
   if (coupePickingMode) {
     const hit = viewer.scene.pick({ canvasPos: canvasCoords, pickSurface: true, pickSurfaceNormal: true });
     setCoupePickingMode(false);
