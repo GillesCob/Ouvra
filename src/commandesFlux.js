@@ -9,6 +9,7 @@
 //    `recentrer` (les deux cas ok) : vrai quand la camera doit se recadrer comme « Recentrer » (commande qui cadre, hors focus qui a son propre cadrage ; « tout reafficher »).
 //  - accepter() : « Oui », l'etape est validee. refuser() : « Non », SEULE la derniere etape tombe ; rend { phrase }, la phrase a reformuler.
 //  - toutReafficher() : vide la pile (bouton). abandonner() : vide la pile et defait tout (sortie du Viewer).
+//  - photographier() / retablir(photo) : copie de la pile et retour exact a cette copie, scene recalculee (entree et sortie de la visite virtuelle).
 //  - etatPourIA() : resume en mots de la vue actuelle (criteres, exclusions, couches, nombre d'etapes), envoye au relais pour que « ajoute », « enleve » et
 //    « uniquement » soient bien compris.
 // Une proposition faite pendant qu'une question est posee remplace l'etape en attente (pas d'empilement) ; si elle echoue, l'etape en attente reste.
@@ -78,6 +79,8 @@ export function creerFlux({ moteur }) {
     const verdictCommande = validerCommande(brute, null);
     if (!verdictCommande.ok) return { ok: false, message: verdictCommande.erreur };
     const commande = verdictCommande.commande;
+    // La visite virtuelle (30/11) est un mode du Viewer (src/visite/visite.js) : elle n'entre jamais dans la pile.
+    if (compositionDe(commande.parametres || {}) === "visite") return { ok: false, message: "La visite virtuelle se lance depuis le Viewer." };
     if (commande.action === "tout_afficher") {
       const resultat = toutReafficher();
       return { ok: true, confirmation: false, resume: resultat.message, recentrer: true };
@@ -124,8 +127,16 @@ export function creerFlux({ moteur }) {
     return moteur.reinitialiser();
   }
 
+  // Photo de la pile et retour a cette photo (visite virtuelle, 30/11) : la visite vide la pile en entrant, puis la rend telle quelle en sortant, scene recalculee.
+  const photographier = () => pile.map((e) => ({ commande: e.commande, validee: e.validee }));
+  function retablir(photo) {
+    pile = (photo || []).map((e) => ({ commande: e.commande, validee: e.validee }));
+    if (pile.length) rendre(null);
+    else moteur.reinitialiser();
+  }
+
   return {
-    proposer, accepter, refuser, toutReafficher, abandonner,
+    proposer, accepter, refuser, toutReafficher, abandonner, photographier, retablir,
     enAttente: () => pile.some((e) => !e.validee),
     etapes: () => pile.length,
     etatPourIA: () => resumerVue(commandes())

@@ -15,34 +15,35 @@
   #viewerToolbar #commandesResetBtn { min-height: 40px; }
 }
 
-/* Bandeau « Est-ce bien votre demande ? » (src/commandesBandeau.js) : dans #viewerWrap (position: relative), colle en haut de la zone 3D seule : le drawer
+/* Bandeau « Est-ce bien votre demande ? » (src/commandesBandeau.js), repris tel quel par les consignes de la visite virtuelle (#visiteBandeau, 30/11) : dans #viewerWrap (position: relative), colle en haut de la zone 3D seule : le drawer
    n'est jamais recouvert et la largeur suit son ouverture ou sa fermeture. Meme fond et meme bordure que #msgBandeauRetour (messagerie.css) et
    #reglesBandeauRetour (reglesModale.css), un cran au-dessus (z-index 56 > 55) : il les recouvre le temps de la question. Hauteur libre (le texte peut
    passer sur plusieurs lignes) ; la barre d'outils du Viewer descend d'autant (variable posee par le script). Boutons au format de ces bandeaux. */
-#commandesBandeau {
+#commandesBandeau, #visiteBandeau {
   position: absolute; top: 0; left: 0; right: 0; z-index: 56; box-sizing: border-box; min-height: 44px; display: flex; align-items: center; justify-content: center;
   flex-wrap: wrap; gap: 8px 16px; padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--border); color: var(--text);
   font-size: 13px; -webkit-tap-highlight-color: transparent;
 }
-#commandesBandeau[hidden] { display: none !important; }
-#commandesBandeau *, #commandesBandeau *::before, #commandesBandeau *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+#commandesBandeau[hidden], #visiteBandeau[hidden] { display: none !important; }
+#commandesBandeau *, #commandesBandeau *::before, #commandesBandeau *::after, #visiteBandeau *, #visiteBandeau *::before, #visiteBandeau *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 .commandes-bandeau-corps { flex: 1 1 280px; min-width: 0; max-width: 760px; margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
 .commandes-bandeau-question { display: block; font-weight: 700; }
 .commandes-bandeau-texte { display: block; font-weight: 600; }
+.commandes-bandeau-texte[hidden] { display: none; }
 .commandes-bandeau-actions { flex: none; display: flex; gap: 8px; }
-#commandesBandeau button {
+#commandesBandeau button, #visiteBandeau button, #visiteTimeline button {
   flex: none; white-space: nowrap; min-height: 40px; min-width: 72px; border-radius: 8px; padding: 6px 16px; font: inherit; font-weight: 700; cursor: pointer;
   border: 1px solid var(--border); background: none; color: var(--text);
 }
 #commandesBandeau button[data-act="oui"] { background: #7fae84; color: #0f1612; border-color: #7fae84; }
-#commandesBandeau button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+#commandesBandeau button:focus-visible, #visiteBandeau button:focus-visible, #visiteTimeline :is(button, input):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 /* Barre d'outils du Viewer sous le bandeau (specificite au-dessus de body.msg-retour-actif et body.regles-retour-actif, qui la descendent de 44 px). */
 body.commandes-confirm-actif #view-viewer #viewerToolbar { top: calc(var(--commandes-bandeau-h, 44px) + 12px); }
 @media (max-width: 768px) {
-  #commandesBandeau { padding: 8px 12px; }
+  #commandesBandeau, #visiteBandeau { padding: 8px 12px; }
   .commandes-bandeau-corps { flex-basis: 100%; max-width: none; }
   .commandes-bandeau-actions { flex: 1 1 100%; }
-  #commandesBandeau button { flex: 1 1 0; min-height: 44px; }
+  #commandesBandeau button, #visiteBandeau button { flex: 1 1 0; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #commandesIABtn { transition: none; }
@@ -70,7 +71,7 @@ body.commandes-confirm-actif #view-viewer #viewerToolbar { top: calc(var(--comma
 
 /* Survol des boutons du bandeau « Est-ce bien votre demande ? » du Viewer (28/10, Gilles). */
 @media (hover: hover) and (pointer: fine) {
-  #commandesBandeau button:hover { border-color: var(--accent); }
+  #commandesBandeau button:hover, #visiteBandeau button:hover, #visiteTimeline button:hover { border-color: var(--accent); }
 }
 
 /* Survol des boutons oublies de la modale des zones (28/10, Gilles) : bouton neutre, bordure accent. */

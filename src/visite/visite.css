@@ -1,0 +1,40 @@
+/* Visite virtuelle (30/11, src/visite/visite.js). Le bandeau des consignes (#visiteBandeau) et les boutons de la timeline reprennent le style du bandeau
+   « Est-ce bien votre demande ? » (src/commandesIA.css, selecteurs partages) : seules les pieces propres a la visite sont ici. */
+
+/* Bandeau des consignes : un cran sous « Est-ce bien votre demande ? » (56), qui le recouvre si une commande est donnee pendant la visite. */
+#view-viewer #visiteBandeau { z-index: 55; }
+#visiteBandeau button.btn-principal { background: #7fae84; color: #0f1612; border-color: #7fae84; }
+
+/* Pendant la visite : seuls le bouton « IA » et le drawer restent ; la coupe, la vitesse et la barre du haut (Recentrer, Tout reafficher...) sont masques. */
+body.visite-active #view-viewer #viewerToolbar,
+body.visite-active #view-viewer #cameraSpeedControl,
+body.visite-active #view-viewer #coupeBtn,
+body.visite-active #view-viewer #coupeInvertBtn,
+body.visite-active #view-viewer #coupeToggleVisibilityBtn,
+body.visite-active #view-viewer #coupeChoixBar,
+body.visite-active #view-viewer #coupeSliderWrap { display: none !important; }
+
+/* Niveaux verrouilles dans le drawer : la visite porte sur un seul niveau. */
+body.visite-active #niveauxList :is(input, button):disabled,
+body.visite-active #niveauxResetBtn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Chemin et reperes D / A, dessines par-dessus la vue en plan (pixels du canevas). */
+.visite-calque { position: absolute; z-index: 3; pointer-events: none; overflow: visible; }
+.visite-chemin { fill: none; stroke: #f0b429; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.visite-repere circle { fill: #f0b429; stroke: #101512; stroke-width: 2; }
+.visite-repere text { fill: #101512; font: 700 13px/1 system-ui, sans-serif; }
+
+/* Timeline : au-dessus de la rangee de boutons du bas (« IA », « Afficher » sur mobile), centree, jamais plus large que la zone 3D. */
+#visiteTimeline {
+  position: absolute; left: 16px; right: 16px; bottom: 72px; z-index: 5; max-width: 720px; margin: 0 auto; box-sizing: border-box;
+  display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  color: var(--text); font-size: 13px; -webkit-tap-highlight-color: transparent;
+}
+#visiteTimeline .visite-lecture { min-width: 92px; }
+#visiteTimeline .visite-temps { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#visiteTimeline input[type="range"] { flex: 1 1 auto; min-width: 0; min-height: 40px; margin: 0; accent-color: #7fae84; }
+@media (max-width: 768px) {
+  #visiteTimeline { gap: 8px; padding: 6px 8px; }
+  #visiteTimeline .visite-lecture { min-width: 76px; padding: 6px 10px; min-height: 44px; }
+  #visiteTimeline input[type="range"] { min-height: 44px; }
+}

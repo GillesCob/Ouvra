@@ -62,8 +62,8 @@ const commande = (parametres) => ({ action: "afficher", parametres });
 const idsOu = (scene, propriete, valeur) => Object.keys(scene.objects).filter((id) => scene.objects[id][propriete] === valeur).sort();
 
 // ---------- Registres ----------
-test("registre de presentations : les sept presentations de la v1, nom unique, description obligatoire", () => {
-  assert.deepEqual(PRESENTATIONS.noms().sort(), ["evidence", "focus", "isoler", "masquer", "niveau_repere", "transparence", "zone"]);
+test("registre de presentations : les sept presentations de la v1 et la visite virtuelle (30/11), nom unique, description obligatoire", () => {
+  assert.deepEqual(PRESENTATIONS.noms().sort(), ["evidence", "focus", "isoler", "masquer", "niveau_repere", "transparence", "visite", "zone"]);
   const r = creerRegistrePresentations();
   const def = { nom: "x", description: "d", appliquer: () => null, libelle: () => [] };
   r.enregistrer(def);
@@ -296,4 +296,47 @@ test("volerVers : pose centree quand elle existe, sinon cadrage par boite, rien 
   volerVers({ cameraFlight: null }, boite);
   volerVers({ cameraFlight }, null);
   assert.equal(appels.length, 0);
+});
+
+// ---------- Visite virtuelle (30/11) ----------
+test("visite : un seul niveau exige, duree par defaut, relecture verbe + niveau + maquettes + duree", () => {
+  const ok = validerCommande(commande({ niveaux: ["Level 2"], maquettes: ["Structure", "Mechanical (CVC)"], presentation: "visite", dureeSecondes: 45 }), null);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.commande.relecture, "Créer une visite virtuelle du niveau 2 avec les maquettes Structure et Mechanical (CVC), en 45 secondes");
+  const sansDuree = validerCommande(commande({ niveaux: ["Level 3"], presentation: "visite" }), null);
+  assert.equal(sansDuree.commande.parametres.dureeSecondes, 0);
+  assert.equal(sansDuree.commande.relecture, "Créer une visite virtuelle du niveau 3, en 30 secondes");
+  assert.match(validerCommande(commande({ niveaux: ["Level 2", "Level 3"], presentation: "visite" }), null).erreur, /un seul niveau/);
+  assert.match(validerCommande(commande({ maquettes: ["Structure"], presentation: "visite" }), null).erreur, /un seul niveau/);
+  assert.match(validerCommande(commande({ niveaux: ["Level 2"], modeNiveaux: "ajouter", presentation: "visite" }), null).erreur, /un seul niveau/);
+  assert.equal(validerCommande(commande({ niveaux: ["Level 2"], presentation: "visite", dureeSecondes: -5 }), null).ok, false);
+  assert.equal(validerCommande(commande({ niveaux: ["Level 2"], presentation: "visite", dureeSecondes: "30" }), null).ok, false);
+});
+
+test("visite : le flux ne l'empile jamais (mode a part du Viewer), la scene ne bouge pas", () => {
+  const f = fabrique();
+  const avant = photo(f.scene);
+  const r = f.flux.proposer(commande({ niveaux: ["Level 2"], presentation: "visite", dureeSecondes: 30 }));
+  assert.equal(r.ok, false);
+  assert.match(r.message, /visite virtuelle/);
+  assert.equal(f.flux.etapes(), 0);
+  assert.equal(photo(f.scene), avant);
+});
+
+test("flux : photographier puis retablir rend la pile et la scene exactes (entree et sortie de la visite)", () => {
+  const f = fabrique();
+  f.flux.proposer(commande({ niveaux: ["Level 2"] }));
+  f.flux.accepter();
+  const scene = photo(f.scene);
+  const pile = f.flux.photographier();
+  f.flux.abandonner();
+  assert.notEqual(photo(f.scene), scene);
+  f.flux.retablir(pile);
+  assert.equal(f.flux.etapes(), 1);
+  assert.equal(f.flux.enAttente(), false);
+  assert.equal(photo(f.scene), scene);
+  f.flux.retablir([]);
+  assert.equal(f.flux.etapes(), 0);
+  f.flux.retablir(null);
+  assert.equal(f.flux.etapes(), 0);
 });

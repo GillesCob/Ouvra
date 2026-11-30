@@ -34,15 +34,15 @@ function sceneDeLHopital() {
   return { scene, metaScene: { metaObjects } };
 }
 
-test("exemples : entre 6 et 15 phrases, toutes distinctes, sans tiret quadratin", () => {
-  assert.ok(EXEMPLES_COMMANDES.length >= 6 && EXEMPLES_COMMANDES.length <= 15);
+test("exemples : entre 6 et 16 phrases (16 depuis la visite virtuelle du 30/11), toutes distinctes, sans tiret quadratin", () => {
+  assert.ok(EXEMPLES_COMMANDES.length >= 6 && EXEMPLES_COMMANDES.length <= 16);
   assert.equal(new Set(EXEMPLES_COMMANDES.map((e) => e.demande)).size, EXEMPLES_COMMANDES.length);
   for (const e of EXEMPLES_COMMANDES) assert.equal((e.demande + e.relecture).includes(String.fromCharCode(0x2014)), false, e.demande);
 });
 
 test("exemples : chaque famille de presentation est couverte (zone exceptee, elle depend de l'utilisateur)", () => {
   const presentations = new Set(EXEMPLES_COMMANDES.map((e) => (e.commande.parametres || {}).presentation || (e.commande.action === "afficher" ? "isoler" : e.commande.action)));
-  for (const nom of ["niveau_repere", "isoler", "focus", "transparence", "masquer", "tout_afficher"]) assert.ok(presentations.has(nom), nom);
+  for (const nom of ["niveau_repere", "isoler", "focus", "transparence", "masquer", "visite", "tout_afficher"]) assert.ok(presentations.has(nom), nom);
 });
 
 const PHRASE_DEMO = "Affiche uniquement le niveau 2 avec les maquettes CVC et Architecture";

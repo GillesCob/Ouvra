@@ -3,7 +3,7 @@
 // Une presentation decide de l'etat de trois groupes d'elements : la SELECTION (ce que les selecteurs ont trouve), le CONTEXTE PROCHE (autour de la
 // selection ou du meme niveau) et le RESTE. Etats possibles : visible, transparent (opacite reduite, couleurs d'origine), fantome (x-ray, filaire
 // leger) ou masque. La surbrillance (faible usage, xeokit la rend trop forte) et le cadrage de la camera sont des effets facultatifs de la commande.
-// Une presentation = { nom, description, valider?, appliquer, libelle, cadrage?, cible?, effetsPropres? } dans un registre :
+// Une presentation = { nom, description, valider?, appliquer, libelle, cadrage?, cible?, effetsPropres? } dans un registre (« visite », 30/11 : mode a part, voir en bas) :
 //   valider(parametres) : message d'erreur ou null (ce que la presentation exige en plus d'un critere)
 //   appliquer(plan, contexte, parametres) : agit sur la scene, rend la fonction d'ANNULATION exacte (le journal de src/commandesEtats.js l'assure)
 //   relire(parametres, criteres) : relecture de la commande, a l'infinitif, construite ICI depuis la commande validee (jamais depuis le texte du modele) :
@@ -21,7 +21,8 @@
 import { creerJournal } from "./commandesEtats.js";
 import { SELECTEURS, FILTRES_CONTEXTE, MODES, nomMode, phraseSelection, fabriquerFiltreContexte } from "./commandesSelecteurs.js";
 import { descripteurElement, normaliser } from "./reglesCollision.js";
-import { canoniqueNiveau } from "./commandesLibelles.js";
+import { canoniqueNiveau, libelleNiveauCourt } from "./commandesLibelles.js";
+import { dureeDeLaVisite } from "./visite/visiteDonnees.js";
 import { aabbSeCoupent, distanceEntreAabb, elargirAabb, estAabb, unionAabb } from "./commandesGeometrie.js";
 
 export const DUREE_VOL_S = 1.1;
@@ -316,4 +317,27 @@ PRESENTATIONS.enregistrer({
     return journal.annuler;
   },
   libelle: () => ["le contenu de la zone reste plein, les murs et dalles qui l'entourent sont transparents, le reste est masqué"]
+});
+
+// ---------- visite ----------
+// « Cree-moi une visite virtuelle au niveau 2 avec Structure et CVC en 30 secondes » (30/11) : un mode a part entiere du Viewer (src/visite/visite.js), pas une
+// mise en page de la vue cumulative. La commande passe par le meme registre (schema et consigne de l'IA, validation, relecture), puis le Viewer la confie au
+// mode visite, qui filtre, guide les clics, joue le parcours et rend lui-meme la scene d'avant en sortant. Elle n'entre jamais dans la pile de src/commandesFlux.js.
+export function relireVisite(parametres) {
+  const niveau = (parametres.niveaux || [])[0] || "";
+  const maquettes = parametres.maquettes || [];
+  const duree = dureeDeLaVisite(parametres.dureeSecondes);
+  return "Créer une visite virtuelle du " + libelleNiveauCourt(niveau) + (maquettes.length ? " avec " + phraseSelection({ maquettes }) : "") + ", en " + duree + " secondes";
+}
+
+PRESENTATIONS.enregistrer({
+  nom: "visite",
+  composition: "visite",
+  cadrage: false,
+  description: "Visite virtuelle d'UN niveau : vue en plan, l'utilisateur clique un départ et une arrivée, puis la caméra parcourt le chemin à hauteur d'yeux pendant la durée demandée (paramètre dureeSecondes). Pour « crée-moi une visite virtuelle au niveau 2 avec la structure et la CVC en 30 secondes ».",
+  valider: (parametres) => ((parametres.niveaux || []).length === 1 && (parametres.modeNiveaux || "remplacer") === "remplacer" ? null : "Préciser un seul niveau pour la visite virtuelle."),
+  relire: (parametres) => relireVisite(parametres),
+  // Jamais appelee par le Viewer (voir plus haut) : le moteur n'a rien a appliquer ni a annuler pour une visite.
+  appliquer: () => null,
+  libelle: () => ["le Viewer passe en mode visite virtuelle"]
 });
