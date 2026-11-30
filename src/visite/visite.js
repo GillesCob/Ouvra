@@ -6,6 +6,8 @@
 // orientee vers le chemin, parcours dans la duree demandee (timeline : lecture et pause, temps, curseur) ; a la fin « Rejouer » et « Quitter ».
 // Portes traversees par le chemin (src/visite/visitePortes.js) : effacees en fondu juste avant la camera, rendues une fois passees ; leur etat ne depend que
 // de la position sur le trajet (lecture, Rejouer, curseur), et « Quitter » les rend telles qu'avant.
+// Regard libre (src/visite/visiteRegard.js) : en pause, glisser sur la vue (souris ou doigt) tourne la camera sur place, sans changer de position ; a la reprise
+// (Lecture), le regard revient en douceur dans l'axe du chemin, puis le parcours repart au temps de la pause (v.t et timeline inchanges). Le curseur de la timeline n'est pas la vue.
 // Pendant toute la visite : les niveaux du drawer sont verrouilles, les maquettes restent libres (sans effet sur le trajet, calcule une fois puis fige), la selection
 // d'element est coupee, le recadrage apres commande est desactive (main.js lit active()). « Quitter » (a tout moment) rend la scene, le drawer, la pile de commandes et
 // la camera d'avant.
@@ -17,6 +19,7 @@ import { normaliser } from "../reglesCollision.js";
 import { preparerGrille, recaler, calculerChemin, creerTrajet, distanceAuTemps } from "./visiteChemin.js";
 import { portesSurChemin, intervallesDesPortes, opacitePorte } from "./visitePortes.js";
 import { construireGrille } from "./visiteGrille.js";
+import { decalageNul, estDansLAxe, tournerRegard, retourVersAxe, orienterRegard } from "./visiteRegard.js";
 import {
   dureeDeLaVisite, niveauxDeLaVisite, solDuNiveau, estObstacle, estPlancher, estPorte, estFondDuPlan, unionBoites, formaterTemps, projeter, pointDuPlan,
   HAUTEUR_COUPE_PLAN_M, HAUTEUR_YEUX_M
@@ -115,7 +118,7 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
     v = {
       nomNiveau, repartition, sol, maquettes, architecture, duree: dureeDeLaVisite(parametres.dureeSecondes),
       archForcee: !maquettes.has(architecture.id), phase: "preparation", depart: null, arrivee: null, points: null, trajet: null,
-      t: 0, lecture: false, raf: 0, minuteur: 0, colories: [], fond: [], boitesPortes: [], portes: [], calque: null, timeline: null, ecouteCamera: null, photoCamera: photographierCamera()
+      t: 0, lecture: false, regard: decalageNul(), glisse: null, ecoutesRegard: null, raf: 0, minuteur: 0, colories: [], fond: [], boitesPortes: [], portes: [], calque: null, timeline: null, ecouteCamera: null, photoCamera: photographierCamera()
     };
     document.body.classList.add("visite-active");
     adaptateur.entrer();
@@ -324,7 +327,7 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
   function poserCamera() {
     const pose = poseAuTemps(v.t);
     camera.eye = pose.eye;
-    camera.look = pose.look;
+    camera.look = orienterRegard(pose.eye, pose.look, v.regard);
     camera.up = pose.up;
     appliquerPortes();
     majTimeline();
@@ -371,15 +374,22 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
 
   function lire() {
     if (!v || !v.trajet) return;
-    if (v.t >= v.duree) v.t = 0;
+    if (v.t >= v.duree) { v.t = 0; v.regard = decalageNul(); }
     v.lecture = true;
     if (v.phase === "fin") { v.phase = "lecture"; montrer("Visite virtuelle du " + libelleNiveau(v.nomNiveau)); }
     let avant = performance.now();
     cancelAnimationFrame(v.raf);
     const image = (maintenant) => {
       if (!v || !v.lecture) return;
-      v.t = Math.min(v.duree, v.t + (maintenant - avant) / 1000);
+      const dt = (maintenant - avant) / 1000;
       avant = maintenant;
+      if (!estDansLAxe(v.regard)) { // retour dans l'axe du chemin d'abord : le temps du parcours n'avance pas
+        v.regard = retourVersAxe(v.regard, dt);
+        poserCamera();
+        v.raf = requestAnimationFrame(image);
+        return;
+      }
+      v.t = Math.min(v.duree, v.t + dt);
       poserCamera();
       if (v.t >= v.duree) { terminer(); return; }
       v.raf = requestAnimationFrame(image);
@@ -405,6 +415,7 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
   function rejouer() {
     if (!v || !v.trajet) return;
     v.t = 0;
+    v.regard = decalageNul();
     poserCamera();
     lire();
   }
@@ -452,7 +463,43 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
     curseur.addEventListener("keyup", finGlisse);
     conteneur.appendChild(barre);
     v.timeline = { barre, bouton, temps, curseur };
+    attacherRegard();
     majTimeline();
+  }
+
+  // ---------- Regard libre en pause ----------
+  // Glisser sur le canevas (la timeline et le bandeau sont a cote, pas dessus) : lacet et tangage, position inchangee. Une seule prise a la fois (un second doigt est ignore).
+  function attacherRegard() {
+    const toile = scene.canvas.canvas;
+    const fin = (e) => {
+      if (!v || !v.glisse || (e && e.pointerId !== v.glisse.id)) return;
+      v.glisse = null;
+    };
+    const debut = (e) => {
+      if (!v || v.lecture || v.glisse || !v.timeline || (e.pointerType === "mouse" && e.button !== 0)) return;
+      v.glisse = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      try { toile.setPointerCapture(e.pointerId); } catch (erreur) { /* prise de pointeur indisponible : le glisse suit quand meme le canevas */ }
+    };
+    const bouger = (e) => {
+      if (!v || !v.glisse || e.pointerId !== v.glisse.id) return;
+      if (v.lecture) { v.glisse = null; return; } // reprise de la lecture pendant le glisse : le retour dans l'axe commence
+      v.regard = tournerRegard(v.regard, e.clientX - v.glisse.x, e.clientY - v.glisse.y);
+      v.glisse.x = e.clientX;
+      v.glisse.y = e.clientY;
+      poserCamera();
+    };
+    const evenements = [["pointerdown", debut], ["pointermove", bouger], ["pointerup", fin], ["pointercancel", fin]];
+    evenements.forEach(([nom, ecoute]) => toile.addEventListener(nom, ecoute));
+    v.ecoutesRegard = { toile, evenements };
+  }
+
+  function detacherRegard(etat) {
+    if (!etat.ecoutesRegard) return;
+    const { toile, evenements } = etat.ecoutesRegard;
+    evenements.forEach(([nom, ecoute]) => toile.removeEventListener(nom, ecoute));
+    toile.classList.remove("visite-regard-libre");
+    etat.ecoutesRegard = null;
+    etat.glisse = null;
   }
 
   function majTimeline() {
@@ -460,6 +507,7 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
     const { bouton, temps, curseur } = v.timeline;
     bouton.textContent = v.lecture ? "Pause" : "Lecture";
     bouton.setAttribute("aria-label", v.lecture ? "Mettre la visite en pause" : "Lancer la visite");
+    if (v.ecoutesRegard) v.ecoutesRegard.toile.classList.toggle("visite-regard-libre", !v.lecture);
     temps.textContent = formaterTemps(v.t) + " / " + formaterTemps(v.duree);
     if (document.activeElement !== curseur || v.lecture) curseur.value = String(Math.round((v.t / v.duree) * 1000));
     curseur.setAttribute("aria-valuetext", formaterTemps(v.t) + " sur " + formaterTemps(v.duree));
@@ -506,6 +554,7 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
     viewer.cameraFlight.cancel();
     retirerCalque();
     if (etat.timeline) etat.timeline.barre.remove();
+    detacherRegard(etat);
     if (scene.sectionPlanes[ID_COUPE]) sectionPlanes.destroySectionPlane(ID_COUPE);
     retirerGris();
     rendrePortes();

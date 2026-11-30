@@ -38,3 +38,7 @@ body.visite-active #niveauxResetBtn:disabled { opacity: 0.45; cursor: not-allowe
   #visiteTimeline .visite-lecture { min-width: 76px; padding: 6px 10px; min-height: 44px; }
   #visiteTimeline input[type="range"] { min-height: 44px; }
 }
+
+/* Regard libre : en pause, glisser sur la vue tourne la camera sur place (pas de defilement de la page au doigt). */
+.visite-regard-libre { cursor: grab; touch-action: none; }
+.visite-regard-libre:active { cursor: grabbing; }
