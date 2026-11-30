@@ -10,14 +10,20 @@
 //   4. recalage d'un clic (dans un mur, hors du batiment) sur la cellule de passage la plus proche ;
 //   5. plus court chemin PONDERE (A* sur 8 voisins, sans couper les angles) : le cout d'un pas augmente pres des parois (1 + POIDS_PAROIS / distance),
 //      le chemin suit donc l'axe median des couloirs et reste le plus court dans les grands espaces ;
-//   6. lissage (moyenne glissante puis Catmull-Rom centripete) et trajet en fonction du temps : position et point de regard anticipe, t de 0 a la duree.
+//   6. simplification en segments droits (Ramer-Douglas-Peucker, chaque segment verifie sur la grille : jamais a travers un mur), virages arrondis aux
+//      seuls changements de direction (decide par Gilles le 30/11 : les mouvements gauche-droite d'un chemin lisse point par point etaient inconfortables) ;
+//   7. trajet en fonction du temps : position et point de regard anticipe (en ligne droite, le regard reste dans l'axe), t de 0 a la duree.
 // Unites : metres (verifie le 30/11 sur l'hopital : portes de 2,21 m, niveaux espaces de 5 m).
 
 export const RESOLUTION_M = 0.1; // taille d'une cellule
 export const BOUCHAGE_M = 0.1; // ecarts bouches entre parois : jusqu'a 2 x 0,1 m
 export const DEGAGEMENT_M = 0.15; // distance minimale du chemin aux parois (apres bouchage) : mesure le 30/11 sur le niveau 2 de l'hopital, 0,25 m isolait des pieces derriere des portes de 0,8 m
 export const POIDS_PAROIS = 0.6; // force qui eloigne le chemin des parois (0 = plus court chemin pur, colle aux angles)
-export const PAS_LISSAGE_M = 0.5; // reechantillonnage du chemin brut avant lissage
+export const TOLERANCE_SIMPLIFICATION_M = 0.4; // ecart maximal entre le chemin brut et ses segments droits
+export const COUPE_VIRAGE_M = 1.2; // un virage commence au plus a cette distance du coin (arrondi, borne a 45 % des segments voisins)
+export const ANGLE_VIRAGE_MIN_RAD = (3 * Math.PI) / 180; // en dessous, le coin n'est pas arrondi (ligne quasi droite)
+const PAS_VERIFICATION = 0.25; // verification d'un segment sur la grille : un point tous les quarts de cellule
+const POINTS_VIRAGE = 8;
 export const REGARD_M = 2.5; // le regard vise ce point du chemin en avant de la camera
 export const ACCELERATION_MAX_S = 1.5; // depart et arrivee en douceur
 export const DISTANCE_MIN_M = 1; // depart et arrivee plus proches : rien a visiter
@@ -352,47 +358,102 @@ export function reechantillonner(points, pas) {
   return sortie;
 }
 
-// Catmull-Rom centripete (alpha 0,5) entre p1 et p2, t de 0 a 1 : passe par les points, sans boucle ni depassement dans les virages serres.
-function catmullRom(p0, p1, p2, p3, t) {
-  const pas = (a, b) => Math.max(Math.pow(Math.hypot(b[0] - a[0], b[1] - a[1]), 0.5), 1e-6);
-  const t0 = 0;
-  const t1 = t0 + pas(p0, p1);
-  const t2 = t1 + pas(p1, p2);
-  const t3 = t2 + pas(p2, p3);
-  const u = t1 + (t2 - t1) * t;
-  const mix = (a, b, ta, tb) => [((tb - u) * a[0] + (u - ta) * b[0]) / (tb - ta), ((tb - u) * a[1] + (u - ta) * b[1]) / (tb - ta)];
-  const a1 = mix(p0, p1, t0, t1);
-  const a2 = mix(p1, p2, t1, t2);
-  const a3 = mix(p2, p3, t2, t3);
-  const b1 = mix(a1, a2, t0, t2);
-  const b2 = mix(a2, a3, t1, t3);
-  return mix(b1, b2, t1, t2);
+/**
+ * Le segment [a, b] reste-t-il dans la zone de passage ? Verifie point par point (un quart de cellule) : il ne traverse ni mur ni angle de mur.
+ * @param {[number, number]} a
+ * @param {[number, number]} b
+ */
+export function segmentLibre(prepa, a, b) {
+  const { nx, nz, res, libre, x0, z0 } = prepa;
+  const longueur = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const pas = Math.max(1, Math.ceil(longueur / (res * PAS_VERIFICATION)));
+  for (let k = 0; k <= pas; k++) {
+    const x = a[0] + ((b[0] - a[0]) * k) / pas;
+    const z = a[1] + ((b[1] - a[1]) * k) / pas;
+    const i = Math.floor((x - x0) / res);
+    const j = Math.floor((z - z0) / res);
+    if (i < 0 || j < 0 || i >= nx || j >= nz || !libre[j * nx + i]) return false;
+  }
+  return true;
+}
+
+// Distance du point p a la droite (a, b) (au point a si a et b sont confondus).
+function ecartALaDroite(p, a, b) {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const n = Math.hypot(dx, dz);
+  if (n < 1e-12) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+  return Math.abs(dx * (p[1] - a[1]) - dz * (p[0] - a[0])) / n;
 }
 
 /**
- * Lisse un chemin en marches d'escalier : reechantillonnage, moyenne glissante (extremites fixes), puis courbe de Catmull-Rom.
- * @param {Array<[number, number]>} points
+ * Simplifie un chemin en segments droits (Ramer-Douglas-Peucker) : un point intermediaire est garde s'il s'ecarte de plus de `tolerance` du segment
+ * qui le remplacerait, ou si ce segment sortirait de la zone de passage (il traverserait un mur).
+ * @param {Array<[number, number]>} points chemin brut (centres de cellules libres)
+ * @returns {Array<[number, number]>} sous-liste des points, extremites gardees
+ */
+export function simplifierChemin(prepa, points, { tolerance = TOLERANCE_SIMPLIFICATION_M } = {}) {
+  if (points.length < 3) return points.map((p) => p.slice());
+  const garde = new Uint8Array(points.length);
+  garde[0] = 1;
+  garde[points.length - 1] = 1;
+  const pile = [[0, points.length - 1]];
+  while (pile.length) {
+    const [a, b] = pile.pop();
+    if (b - a < 2) continue;
+    let pire = -1;
+    let ecart = -1;
+    for (let k = a + 1; k < b; k++) {
+      const e = ecartALaDroite(points[k], points[a], points[b]);
+      if (e > ecart) { ecart = e; pire = k; }
+    }
+    if (ecart <= tolerance && segmentLibre(prepa, points[a], points[b])) continue;
+    const coupe = ecart > 1e-9 ? pire : (a + b) >> 1; // points alignes mais segment bloque : coupe au milieu
+    garde[coupe] = 1;
+    pile.push([a, coupe], [coupe, b]);
+  }
+  return points.filter((_, k) => garde[k]).map((p) => p.slice());
+}
+
+/**
+ * Arrondit les coins d'un chemin en segments droits : a chaque changement de direction, le coin est remplace par une courbe de Bezier quadratique qui
+ * commence et finit sur les deux segments. La courbe est verifiee sur la grille ; si elle frole un mur, elle est resserree, au pire le coin reste vif.
+ * Les segments droits restent droits.
+ * @param {Array<[number, number]>} points sortie de simplifierChemin
  * @returns {Array<[number, number]>}
  */
-export function lisser(points, { pas = PAS_LISSAGE_M, subdivisions = 6 } = {}) {
+export function arrondirVirages(prepa, points, { coupe = COUPE_VIRAGE_M, angleMin = ANGLE_VIRAGE_MIN_RAD } = {}) {
   if (points.length < 3) return points.map((p) => p.slice());
-  const base = reechantillonner(points, pas);
-  if (base.length < 3) return base;
-  const moyenne = base.map((p, k) => {
-    if (k === 0 || k === base.length - 1) return p;
-    const a = base[k - 1];
-    const b = base[k + 1];
-    return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4];
-  });
-  const sortie = [moyenne[0].slice()];
-  for (let k = 0; k < moyenne.length - 1; k++) {
-    const p0 = moyenne[Math.max(0, k - 1)];
-    const p1 = moyenne[k];
-    const p2 = moyenne[k + 1];
-    const p3 = moyenne[Math.min(moyenne.length - 1, k + 2)];
-    for (let s = 1; s <= subdivisions; s++) sortie.push(catmullRom(p0 === p1 ? [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]] : p0, p1, p2, p3 === p2 ? [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]] : p3, s / subdivisions));
+  const sortie = [points[0].slice()];
+  for (let k = 1; k < points.length - 1; k++) {
+    const avant = points[k - 1];
+    const coin = points[k];
+    const apres = points[k + 1];
+    const l1 = Math.hypot(coin[0] - avant[0], coin[1] - avant[1]);
+    const l2 = Math.hypot(apres[0] - coin[0], apres[1] - coin[1]);
+    const u1 = [(coin[0] - avant[0]) / (l1 || 1), (coin[1] - avant[1]) / (l1 || 1)];
+    const u2 = [(apres[0] - coin[0]) / (l2 || 1), (apres[1] - coin[1]) / (l2 || 1)];
+    const angle = Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])));
+    let courbe = null;
+    if (angle >= angleMin) {
+      for (let c = Math.min(coupe, 0.45 * l1, 0.45 * l2), essai = 0; essai < 4 && c > prepa.res; essai++, c /= 2) {
+        const p1 = [coin[0] - u1[0] * c, coin[1] - u1[1] * c];
+        const p2 = [coin[0] + u2[0] * c, coin[1] + u2[1] * c];
+        const candidats = [];
+        for (let s = 0; s <= POINTS_VIRAGE; s++) {
+          const t = s / POINTS_VIRAGE;
+          const a = (1 - t) * (1 - t);
+          const b = 2 * t * (1 - t);
+          const d = t * t;
+          candidats.push([a * p1[0] + b * coin[0] + d * p2[0], a * p1[1] + b * coin[1] + d * p2[1]]);
+        }
+        if (candidats.every((q, n) => n === 0 || segmentLibre(prepa, candidats[n - 1], q))) { courbe = candidats; break; }
+      }
+    }
+    if (courbe) sortie.push(...courbe);
+    else sortie.push(coin.slice());
   }
-  sortie[sortie.length - 1] = moyenne[moyenne.length - 1].slice(); // arrivee exacte (sans l'arrondi de la courbe)
+  sortie.push(points[points.length - 1].slice());
   return sortie;
 }
 
@@ -416,7 +477,7 @@ export function distanceAuTemps(t, longueur, duree) {
 
 /**
  * Trajet d'une visite : position et point de regard en fonction du temps.
- * @param {Array<[number, number]>} points chemin lisse (x, z)
+ * @param {Array<[number, number]>} points chemin (x, z) : segments droits et virages arrondis
  * @param {number} duree en secondes
  * @returns {{ longueur: number, duree: number, echantillonner: (t: number) => { position: [number, number], regard: [number, number] } }}
  */
@@ -445,7 +506,7 @@ export function creerTrajet(points, duree, { regardM = REGARD_M } = {}) {
 }
 
 /**
- * Chemin complet entre deux points cliques : recalage des deux points, verification qu'ils sont relies, A*, lissage.
+ * Chemin complet entre deux points cliques : recalage des deux points, verification qu'ils sont relies, A*, segments droits, virages arrondis.
  * @returns {{ ok: true, depart: [number, number], arrivee: [number, number], points: Array<[number, number]>, longueur: number }
  *   | { ok: false, raison: "aucune_zone" | "aucun_chemin" | "trop_proche" }}
  */
@@ -457,6 +518,6 @@ export function calculerChemin(prepa, departXZ, arriveeXZ) {
   if (Math.hypot(a.point[0] - d.point[0], a.point[1] - d.point[1]) < DISTANCE_MIN_M) return { ok: false, raison: "trop_proche" };
   const brut = plusCourtChemin(prepa, d, a);
   if (!brut) return { ok: false, raison: "aucun_chemin" };
-  const points = lisser(brut);
+  const points = arrondirVirages(prepa, simplifierChemin(prepa, brut));
   return { ok: true, depart: d.point, arrivee: a.point, points, longueur: cumuls(points).pop() };
 }

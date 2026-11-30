@@ -1,9 +1,9 @@
-// Tests du calcul de chemin de la visite virtuelle (src/visite/visiteChemin.js) : grille, bouchage, distances, recalage, A* pondere, lissage, trajet.
+// Tests du calcul de chemin de la visite virtuelle (src/visite/visiteChemin.js) : grille, bouchage, distances, recalage, A* pondere, segments droits, virages, trajet.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  creerGrille, celluleDe, centreDe, transformeeDistance, preparerGrille, recaler, plusCourtChemin, lisser, reechantillonner,
-  distanceAuTemps, creerTrajet, calculerChemin, ouvrirPortes, DEGAGEMENT_M
+  creerGrille, celluleDe, centreDe, transformeeDistance, preparerGrille, recaler, plusCourtChemin, reechantillonner,
+  distanceAuTemps, creerTrajet, calculerChemin, ouvrirPortes, simplifierChemin, arrondirVirages, segmentLibre, DEGAGEMENT_M, TOLERANCE_SIMPLIFICATION_M
 } from "../src/visite/visiteChemin.js";
 
 // Plan dessine en texte : « # » = paroi, « . » = libre, « - » = hors plancher. Une cellule = `res` metres, x vers la droite, z vers le bas.
@@ -121,7 +121,7 @@ test("axe median : dans un couloir de 2 m, le chemin reste au centre, loin des m
   const p = preparerGrille(g);
   const r = calculerChemin(p, [1, 0.5], [19, 0.5]);
   assert.equal(r.ok, true);
-  const milieu = r.points.filter(([x]) => x > 5 && x < 15);
+  const milieu = reechantillonner(r.points, 0.5).filter(([x]) => x > 5 && x < 15);
   assert.ok(milieu.length > 5);
   assert.ok(milieu.every(([, z]) => Math.abs(z - 1.05) < 0.2), "centre du couloir : " + milieu.map((q) => q[1].toFixed(2)).join(" "));
 });
@@ -138,16 +138,95 @@ test("chemin trop court : depart et arrivee presque confondus", () => {
   assert.deepEqual(calculerChemin(p, [3, 3], [3.2, 3.1]), { ok: false, raison: "trop_proche" });
 });
 
-test("lissage : extremites gardees, plus de marches d'escalier, liste courte inchangee", () => {
-  const marches = [];
-  for (let k = 0; k < 40; k++) marches.push([k * 0.1 + (k % 2) * 0.1, Math.floor(k / 2) * 0.1]);
-  const lisse = lisser(marches);
-  assert.deepEqual(lisse[0], marches[0]);
-  assert.deepEqual(lisse[lisse.length - 1], marches[marches.length - 1]);
-  assert.deepEqual(lisser([[0, 0], [1, 1]]), [[0, 0], [1, 1]]);
+test("reechantillonnage : pas constant, extremites gardees", () => {
   const r = reechantillonner([[0, 0], [10, 0]], 1);
   assert.equal(r.length, 11);
   assert.deepEqual(r[5], [5, 0]);
+  assert.deepEqual(reechantillonner([[1, 2]], 1), [[1, 2]]);
+});
+
+// Ecart angulaire (radians) entre deux directions successives du chemin, le plus grand sur les points dont x est dans [xmin, xmax].
+function lacetMax(points, xmin, xmax) {
+  let max = 0;
+  for (let k = 2; k < points.length; k++) {
+    if (points[k - 1][0] < xmin || points[k - 1][0] > xmax) continue;
+    const a = Math.atan2(points[k - 1][1] - points[k - 2][1], points[k - 1][0] - points[k - 2][0]);
+    const b = Math.atan2(points[k][1] - points[k - 1][1], points[k][0] - points[k - 1][0]);
+    max = Math.max(max, Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))));
+  }
+  return max;
+}
+
+test("segments droits : dans un couloir droit, le chemin n'a plus de mouvement gauche-droite, extremites gardees", () => {
+  const p = preparerGrille(salle(201, 21));
+  const brut = plusCourtChemin(p, recaler(p, 1, 1.05), recaler(p, 19, 1.05));
+  const droit = simplifierChemin(p, brut);
+  assert.deepEqual(droit[0], brut[0]);
+  assert.deepEqual(droit[droit.length - 1], brut[brut.length - 1]);
+  assert.ok(droit.length <= 3, "points gardes : " + droit.length);
+  const r = calculerChemin(p, [1, 1.05], [19, 1.05]);
+  const fin = reechantillonner(r.points, 0.25);
+  assert.ok(lacetMax(fin, 3, 17) < 1e-6, "lacet en ligne droite : " + lacetMax(fin, 3, 17));
+});
+
+test("segments droits : tolerance respectee, chaque point brut reste a moins de TOLERANCE_SIMPLIFICATION_M des segments", () => {
+  const marches = [];
+  for (let k = 0; k < 60; k++) marches.push([0.55 + k * 0.1, 0.55 + Math.floor(k / 3) * 0.1]);
+  const p = preparerGrille(salle(120, 60));
+  const droit = simplifierChemin(p, marches);
+  assert.ok(droit.length < 6, "points gardes : " + droit.length);
+  const distanceAuSegment = ([x, z], a, b) => {
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz);
+  };
+  for (const q of marches) {
+    const d = Math.min(...droit.slice(1).map((b, k) => distanceAuSegment(q, droit[k], b)));
+    assert.ok(d <= TOLERANCE_SIMPLIFICATION_M + 1e-9, "ecart " + d.toFixed(3));
+  }
+  assert.deepEqual(simplifierChemin(p, [[1, 1], [2, 2]]), [[1, 1], [2, 2]]);
+});
+
+test("segments droits : la simplification ne traverse jamais un mur, meme sous la tolerance (le point du coin est garde)", () => {
+  // Mur fin qui avance de 0,3 m dans un couloir : le segment direct le couperait alors que le chemin ne s'en ecarte que de 0,3 m.
+  const g = salle(120, 30);
+  for (let j = 1; j <= 8; j++) g.obstacle[j * 120 + 60] = 1; // mur de x = 6,0 a 6,1, de z = 0 a 0,9
+  const p = preparerGrille(g);
+  const r = calculerChemin(p, [1, 0.6], [11, 0.6]);
+  assert.equal(r.ok, true);
+  const direct = segmentLibre(p, r.depart, r.arrivee);
+  assert.equal(direct, false, "le segment direct traverserait le mur");
+  for (let k = 1; k < r.points.length; k++) assert.ok(segmentLibre(p, r.points[k - 1], r.points[k]), "segment " + k + " dans un mur");
+  const brut = plusCourtChemin(p, recaler(p, 1, 0.6), recaler(p, 11, 0.6));
+  const large = simplifierChemin(p, brut, { tolerance: 5 });
+  assert.ok(large.length >= 3, "meme avec une tolerance de 5 m, le coin est garde");
+  for (let k = 1; k < large.length; k++) assert.ok(segmentLibre(p, large[k - 1], large[k]));
+});
+
+test("virages : arrondis aux seuls changements de direction, segments droits gardes, courbe dans la zone de passage", () => {
+  const p = preparerGrille(salle(200, 200));
+  const coin = [[2, 2], [10, 2], [10, 10]];
+  const arrondi = arrondirVirages(p, coin);
+  assert.deepEqual(arrondi[0], [2, 2]);
+  assert.deepEqual(arrondi[arrondi.length - 1], [10, 10]);
+  assert.ok(!arrondi.some(([x, z]) => x === 10 && z === 2), "le coin vif est remplace par une courbe");
+  assert.ok(arrondi.length > 5);
+  for (let k = 1; k < arrondi.length; k++) assert.ok(segmentLibre(p, arrondi[k - 1], arrondi[k]));
+  // Le virage ne commence qu'a COUPE_VIRAGE_M du coin : avant, la ligne reste droite.
+  assert.ok(arrondi[1][0] >= 10 - 1.2 - 1e-9 && arrondi[1][1] === 2);
+  // Points alignes : rien a arrondir.
+  assert.deepEqual(arrondirVirages(p, [[2, 2], [5, 2], [9, 2]]), [[2, 2], [5, 2], [9, 2]]);
+  assert.deepEqual(arrondirVirages(p, [[2, 2], [5, 2]]), [[2, 2], [5, 2]]);
+});
+
+test("segment libre : faux dans un mur, hors de la grille ou trop pres d'une paroi", () => {
+  const g = salle(100, 40, [{ i: 50 }]);
+  const p = preparerGrille(g);
+  assert.equal(segmentLibre(p, [1, 2], [4, 2]), true);
+  assert.equal(segmentLibre(p, [1, 2], [8, 2]), false);
+  assert.equal(segmentLibre(p, [1, 2], [-1, 2]), false);
+  assert.equal(segmentLibre(p, [1, 2], [1, 0.12]), false, "a moins de DEGAGEMENT_M du mur du haut");
 });
 
 test("temps : depart et arrivee en douceur, distance croissante, bornee de 0 a la longueur", () => {
@@ -190,7 +269,7 @@ test("portes : l'emprise d'une porte est videe dans un mur plein (les murs de la
   assert.ok(ouvertes >= 9, "cellules ouvertes : " + ouvertes);
   const r = calculerChemin(preparerGrille(g), [1.5, 2], [4.5, 2]);
   assert.equal(r.ok, true);
-  assert.ok(r.points.some(([x, z]) => Math.abs(x - 3.05) < 0.1 && z > 1.5 && z < 2.5), "le chemin passe par la porte");
+  assert.ok(reechantillonner(r.points, 0.05).some(([x, z]) => Math.abs(x - 3.05) < 0.1 && z > 1.5 && z < 2.5), "le chemin passe par la porte");
   assert.equal(ouvrirPortes(g, []), 0);
   assert.equal(ouvrirPortes(g, undefined), 0);
 });

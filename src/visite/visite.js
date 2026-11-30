@@ -4,6 +4,8 @@
 // Architecture affichee en gris clair ; clic du depart (repere D) puis de l'arrivee (repere A), recales sur la zone de passage, chemin calcule (src/visite/visiteChemin.js)
 // et montre en plan un instant ; puis coupe retiree, niveaux du dessous, demande et du dessus, maquettes demandees seules, perspective, camera a 1,80 m au depart,
 // orientee vers le chemin, parcours dans la duree demandee (timeline : lecture et pause, temps, curseur) ; a la fin « Rejouer » et « Quitter ».
+// Portes traversees par le chemin (src/visite/visitePortes.js) : effacees en fondu juste avant la camera, rendues une fois passees ; leur etat ne depend que
+// de la position sur le trajet (lecture, Rejouer, curseur), et « Quitter » les rend telles qu'avant.
 // Pendant toute la visite : les niveaux du drawer sont verrouilles, les maquettes restent libres (sans effet sur le trajet, calcule une fois puis fige), la selection
 // d'element est coupee, le recadrage apres commande est desactive (main.js lit active()). « Quitter » (a tout moment) rend la scene, le drawer, la pile de commandes et
 // la camera d'avant.
@@ -12,7 +14,8 @@
 import "./visite.css";
 import { creerCommandesBandeau } from "../commandesBandeau.js";
 import { normaliser } from "../reglesCollision.js";
-import { preparerGrille, recaler, calculerChemin, creerTrajet } from "./visiteChemin.js";
+import { preparerGrille, recaler, calculerChemin, creerTrajet, distanceAuTemps } from "./visiteChemin.js";
+import { portesSurChemin, intervallesDesPortes, opacitePorte } from "./visitePortes.js";
 import { construireGrille } from "./visiteGrille.js";
 import {
   dureeDeLaVisite, niveauxDeLaVisite, solDuNiveau, estObstacle, estPlancher, estPorte, estFondDuPlan, unionBoites, formaterTemps, projeter, pointDuPlan,
@@ -112,7 +115,7 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
     v = {
       nomNiveau, repartition, sol, maquettes, architecture, duree: dureeDeLaVisite(parametres.dureeSecondes),
       archForcee: !maquettes.has(architecture.id), phase: "preparation", depart: null, arrivee: null, points: null, trajet: null,
-      t: 0, lecture: false, raf: 0, minuteur: 0, colories: [], fond: [], calque: null, timeline: null, ecouteCamera: null, photoCamera: photographierCamera()
+      t: 0, lecture: false, raf: 0, minuteur: 0, colories: [], fond: [], boitesPortes: [], portes: [], calque: null, timeline: null, ecouteCamera: null, photoCamera: photographierCamera()
     };
     document.body.classList.add("visite-active");
     adaptateur.entrer();
@@ -143,6 +146,7 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
       return;
     }
     v.boite = boite;
+    v.boitesPortes = portes.map((id) => ({ id, boite: Array.from(scene.objects[id].aabb) }));
     entrerEnPlan();
   }
 
@@ -292,6 +296,7 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
     adaptateur.afficher({ maquettes: v.maquettes, niveaux: new Set(v.repartition.tous) });
     v.trajet = creerTrajet(v.points, v.duree);
     v.t = 0;
+    preparerPortes();
     camera.perspective.near = PLAN_PROCHE_M;
     controleCamera(false);
     montrer("Visite virtuelle du " + libelleNiveau(v.nomNiveau));
@@ -321,7 +326,47 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
     camera.eye = pose.eye;
     camera.look = pose.look;
     camera.up = pose.up;
+    appliquerPortes();
     majTimeline();
+  }
+
+  // ---------- Portes traversees ----------
+  // Photo de chaque porte traversee : opacite d'avant (null = par defaut) ; `cachee` dit si la visite l'a rendue invisible (a opacite nulle).
+  function preparerPortes() {
+    const passages = portesSurChemin(v.points, v.boitesPortes);
+    v.portes = intervallesDesPortes(passages, v.trajet.longueur, v.duree).filter((p) => scene.objects[p.id]).map((p) => {
+      const e = scene.objects[p.id];
+      return { ...p, opacite: scene.opacityObjects && scene.opacityObjects[p.id] ? e.opacity : null, cachee: false, facteur: 1 };
+    });
+  }
+
+  // Etat des portes a l'instant v.t : il ne depend que de la position sur le trajet (lecture, Rejouer, curseur en avant comme en arriere).
+  function appliquerPortes() {
+    const s = distanceAuTemps(v.t, v.trajet.longueur, v.duree);
+    for (const p of v.portes) {
+      const e = scene.objects[p.id];
+      if (!e) continue;
+      const facteur = v.t < p.debut || v.t > p.fin ? 1 : opacitePorte(s, p);
+      if (facteur === p.facteur && (facteur > 0 || !e.visible)) continue; // rien n'a change depuis l'image precedente
+      p.facteur = facteur;
+      if (facteur <= 0) {
+        if (e.visible) { e.visible = false; p.cachee = true; }
+        continue;
+      }
+      if (p.cachee) { e.visible = true; p.cachee = false; }
+      e.opacity = facteur >= 1 ? p.opacite : (p.opacite === null ? 1 : p.opacite) * facteur;
+    }
+  }
+
+  function rendrePortes() {
+    if (!v) return;
+    for (const p of v.portes) {
+      const e = scene.objects[p.id];
+      if (!e) continue;
+      if (p.cachee) e.visible = true;
+      e.opacity = p.opacite;
+    }
+    v.portes = [];
   }
 
   function lire() {
@@ -463,6 +508,7 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
     if (etat.timeline) etat.timeline.barre.remove();
     if (scene.sectionPlanes[ID_COUPE]) sectionPlanes.destroySectionPlane(ID_COUPE);
     retirerGris();
+    rendrePortes();
     bandeau.masquer(false);
     v = null;
     adaptateur.verrouillerNiveaux(false);
