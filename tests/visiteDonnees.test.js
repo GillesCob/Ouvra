@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  dureeDeLaVisite, niveauxDeLaVisite, solDuNiveau, estObstacle, estPlancher, estPorte, unionBoites, formaterTemps, inverser, projeter, pointDuPlan,
+  dureeDeLaVisite, niveauxDeLaVisite, solDuNiveau, estObstacle, estPlancher, estFondDuPlan, estPorte, unionBoites, formaterTemps, inverser, projeter, pointDuPlan,
   DUREE_DEFAUT_S, DUREE_MAX_S, DUREE_MIN_S
 } from "../src/visite/visiteDonnees.js";
 
@@ -108,4 +108,17 @@ test("porte : IfcDoor du niveau seulement", () => {
   assert.equal(estPorte({ type: "IfcDoor", aabb: [0, 105, 0, 1, 107.2, 1] }, 100), false, "porte du dessus");
   assert.equal(estPorte({ type: "IfcWall", aabb: [0, 100, 0, 1, 102.2, 1] }, 100), false);
   assert.equal(estPorte(null, 100), false);
+});
+
+test("fond du plan : dalles et revetements du sol (dessus au plus 0,15 m au-dessus du sol) ; murs, mobilier, faux plafonds exclus", () => {
+  // Releves sur l'hopital le 30/11, sol du niveau 2 a 171,81 : dalle Structure (dessus 171,81), dalle Archi (171,84), dalle « TOS » (171,74), murs, faux plafond.
+  const sol = 171.81;
+  assert.equal(estFondDuPlan({ aabb: [0, 171.66, 0, 10, 171.81, 10] }, sol), true);
+  assert.equal(estFondDuPlan({ aabb: [0, 171.7, 0, 10, 171.84, 10] }, sol), true);
+  assert.equal(estFondDuPlan({ aabb: [0, 171.5, 0, 10, 171.74, 10] }, sol), true);
+  assert.equal(estFondDuPlan({ aabb: [0, 171.81, 0, 0.2, 176.6, 5] }, sol), false); // mur : sa face du bas doit rester visible au-dessus du fond
+  assert.equal(estFondDuPlan({ aabb: [0, 171.81, 0, 1, 172.57, 1] }, sol), false); // mobilier
+  assert.equal(estFondDuPlan({ aabb: [0, 174.56, 0, 10, 174.6, 10] }, sol), false); // faux plafond (deja retire par la coupe a 1,50 m)
+  assert.equal(estFondDuPlan({ aabb: null }, sol), false);
+  assert.equal(estFondDuPlan({ aabb: [0, 0, 0, 1, 1, 1] }, NaN), false);
 });

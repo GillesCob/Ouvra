@@ -79,6 +79,18 @@ export function estPlancher(element, sol) {
   return element.aabb[4] >= sol - 0.5 && element.aabb[4] <= sol + 0.3;
 }
 
+/**
+ * Un element fait-il partie du fond de la vue en plan (dalles, revetements, chapes : tout ce qui ne depasse pas du sol de plus de BAS_OBSTACLE_M) ?
+ * Vu de dessus en orthographique, la coupe d'un mur ne montre que sa face du bas, a l'altitude exacte du dessus de la dalle : opaque, la dalle la recouvre
+ * (constate le 30/11 : niveau 2 tout bleu, aucune cloison). Ce fond est donc rendu translucide, les murs restent visibles au-dessus.
+ * @param {{ aabb: number[] }} element
+ * @param {number} sol altitude du sol du niveau
+ */
+export function estFondDuPlan(element, sol) {
+  if (!element || !element.aabb || !Number.isFinite(sol)) return false;
+  return element.aabb[4] <= sol + BAS_OBSTACLE_M;
+}
+
 /** Union de boites [xmin, ymin, zmin, xmax, ymax, zmax], ou null. */
 export function unionBoites(boites) {
   let u = null;

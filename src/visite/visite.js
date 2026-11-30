@@ -15,12 +15,15 @@ import { normaliser } from "../reglesCollision.js";
 import { preparerGrille, recaler, calculerChemin, creerTrajet } from "./visiteChemin.js";
 import { construireGrille } from "./visiteGrille.js";
 import {
-  dureeDeLaVisite, niveauxDeLaVisite, solDuNiveau, estObstacle, estPlancher, estPorte, unionBoites, formaterTemps, projeter, pointDuPlan,
+  dureeDeLaVisite, niveauxDeLaVisite, solDuNiveau, estObstacle, estPlancher, estPorte, estFondDuPlan, unionBoites, formaterTemps, projeter, pointDuPlan,
   HAUTEUR_COUPE_PLAN_M, HAUTEUR_YEUX_M
 } from "./visiteDonnees.js";
 
 const ID_COUPE = "visiteCoupe";
 const GRIS_CLAIR = [0.82, 0.84, 0.86]; // Architecture pendant les clics
+// Sol du niveau pendant les clics : fond discret et translucide. Opaque, il recouvrait les murs coupes (leur face du bas est a l'altitude du dessus de la dalle).
+const COULEUR_FOND = [0.55, 0.58, 0.62];
+const OPACITE_FOND = 0.3;
 const APERCU_MS = 1800; // le chemin reste affiche en plan ce temps-la
 const DUREE_VOL_PLAN_S = 1.4;
 const DUREE_VOL_DEPART_S = 2;
@@ -109,7 +112,7 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
     v = {
       nomNiveau, repartition, sol, maquettes, architecture, duree: dureeDeLaVisite(parametres.dureeSecondes),
       archForcee: !maquettes.has(architecture.id), phase: "preparation", depart: null, arrivee: null, points: null, trajet: null,
-      t: 0, lecture: false, raf: 0, minuteur: 0, colories: [], calque: null, timeline: null, ecouteCamera: null, photoCamera: photographierCamera()
+      t: 0, lecture: false, raf: 0, minuteur: 0, colories: [], fond: [], calque: null, timeline: null, ecouteCamera: null, photoCamera: photographierCamera()
     };
     document.body.classList.add("visite-active");
     adaptateur.entrer();
@@ -155,7 +158,19 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
     adaptateur.afficher({ maquettes: avecArchitecture, niveaux: new Set([v.nomNiveau]) });
     const niveau = adaptateur.niveaux().find((n) => n.name === v.nomNiveau);
     v.colories = idsDuNiveau(niveau, v.architecture.id);
+    // Fond du plan : photo de sa couleur et de son opacite avant tout changement (la dalle Archi est aussi dans v.colories).
+    const fond = scene.visibleObjectIds.filter((id) => scene.objects[id] && estFondDuPlan(scene.objects[id], v.sol));
+    v.fond = fond.map((id) => {
+      const e = scene.objects[id];
+      // Meme precaution que src/visite/visiteGrille.js : +0,5/255 evite qu'un arrondi a l'inferieur ne decale la couleur d'un cran au retour.
+      const couleur = scene.colorizedObjects && scene.colorizedObjects[id] ? Array.from(e.colorize, (c) => Math.min(1, c + 0.5 / 255)) : null;
+      return [id, couleur, scene.opacityObjects && scene.opacityObjects[id] ? e.opacity : null]; // null : opacite par defaut, l'element ne reste pas dans la liste des translucides
+    });
     if (v.colories.length) scene.setObjectsColorized(v.colories, GRIS_CLAIR);
+    if (fond.length) {
+      scene.setObjectsColorized(fond, COULEUR_FOND);
+      scene.setObjectsOpacity(fond, OPACITE_FOND);
+    }
     const [x0, , z0, x1, , z1] = v.boite;
     const centre = [(x0 + x1) / 2, v.sol, (z0 + z1) / 2];
     sectionPlanes.createSectionPlane({ id: ID_COUPE, pos: [centre[0], v.sol + HAUTEUR_COUPE_PLAN_M, centre[2]], dir: [0, -1, 0] });
@@ -424,10 +439,16 @@ export function creerVisite({ viewer, conteneur, sectionPlanes, adaptateur }) {
   }
 
   function retirerGris() {
-    if (!v || !v.colories.length) return;
-    const couleur = v.architecture.colorize || null;
-    scene.setObjectsColorized(v.colories, couleur);
+    if (!v) return;
+    if (v.colories.length) scene.setObjectsColorized(v.colories, v.architecture.colorize || null);
     v.colories = [];
+    v.fond.forEach(([id, couleur, opacite]) => {
+      const e = scene.objects[id];
+      if (!e) return;
+      e.colorize = couleur;
+      e.opacity = opacite;
+    });
+    v.fond = [];
   }
 
   /** Quitte la visite a tout moment et rend l'etat d'avant (scene, drawer, pile de commandes, camera). */
