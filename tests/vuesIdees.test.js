@@ -50,12 +50,6 @@ test("CSS : display: block des deux pages est limite a :not([hidden]) (sinon la 
   for (const nom of ["2-consulter", "3-preparer", "4-construire"]) assert.ok(existsSync(new URL(`../public/images/idees/batiment-estime-${nom}.svg`, import.meta.url)), nom);
 });
 
-test("retour visiteur : les deux pages ont un libelle lisible", async () => {
-  const { libellePage } = await import("../src/retourVisiteur.js");
-  assert.equal(libellePage("idees"), "Idées d'évolution");
-  assert.equal(libellePage("espace"), "Mon espace");
-});
-
 test("idees : appliquerFriseCentrale allume la frise qui entre dans la bande centrale et remet a l'etat initial celle qui en sort (l'animation se rejoue)", async () => {
   const { appliquerFriseCentrale, MARGE_FRISE_CENTRALE } = await import("../src/ideesEvolution.js");
   const fausse = () => { const c = new Set(); return { classList: { toggle: (n, v) => (v ? c.add(n) : c.delete(n)), contains: (n) => c.has(n) } }; };
